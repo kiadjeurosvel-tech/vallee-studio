@@ -63,7 +63,7 @@ def synthese(lignes, moteur="chatterbox", reference=None):
         texte = l.get("tts", l["texte"])
         attendu_s = 0.36 * len(mots(texte)) + 0.4
         meilleur = None
-        for essai in range(5):
+        for essai in range(3):
             kw = dict(language_id="fr", exaggeration=min(0.65, float(l.get("emotion", 0.5))),
                       cfg_weight=0.5, temperature=0.7 if essai < 3 else 0.6)
             if reference:

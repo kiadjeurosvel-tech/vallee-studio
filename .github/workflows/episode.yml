@@ -77,11 +77,18 @@ jobs:
           python -c "import cairo, soundfile, torch; print('ok', torch.__version__)"
 
       - name: Produire + contrôle qualité
+        id: prod
         if: steps.ep.outputs.skip != '1'
-        run: python -m tnad.build "${{ steps.ep.outputs.fichier }}" --out out ${{ steps.ep.outputs.ref }}
+        run: |
+          mkdir -p out
+          set +e
+          python -u -m tnad.build "${{ steps.ep.outputs.fichier }}" --out out ${{ steps.ep.outputs.ref }} 2>&1 | tee out/journal.txt
+          code=${PIPESTATUS[0]}
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Code de sortie : $code"
 
       - name: Livrer dans le dépôt privé
-        if: steps.ep.outputs.skip != '1' && env.HAS_PAT == 'true' && startsWith(steps.ep.outputs.fichier, 'prive/')
+        if: steps.ep.outputs.skip != '1' && steps.prod.outputs.code == '0' && env.HAS_PAT == 'true' && startsWith(steps.ep.outputs.fichier, 'prive/')
         run: |
           ID=$(python -c "import json;print(json.load(open('${{ steps.ep.outputs.fichier }}'))['id'])")
           mkdir -p prive/a_publier/$ID prive/en_attente
@@ -101,5 +108,12 @@ jobs:
           for t in $(gh release list --repo "${{ github.repository }}" --json tagName -q '.[].tagName' | grep '^apercu-' || true); do
             gh release delete "$t" --repo "${{ github.repository }}" --yes --cleanup-tag
           done
-          gh release create "apercu-${{ github.run_id }}" out/*.mp4 out/*.jpg out/*_rapport.json \
+          shopt -s nullglob
+          gh release create "apercu-${{ github.run_id }}" out/*.mp4 out/*.jpg out/*_rapport.json out/journal.txt \
             --repo "${{ github.repository }}" --prerelease --title "Aperçu pilote" --notes "Aperçu temporaire, supprimé après validation."
+
+      - name: Échec du contrôle qualité ?
+        if: steps.ep.outputs.skip != '1' && steps.prod.outputs.code != '0'
+        run: |
+          echo "::error::Épisode refusé ou plantage (code ${{ steps.prod.outputs.code }}) – voir journal.txt"
+          exit 1
