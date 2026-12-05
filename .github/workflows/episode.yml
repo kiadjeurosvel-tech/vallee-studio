@@ -47,8 +47,7 @@ jobs:
             EP=exemples/001_le_4b.json
           fi
           if [ -z "$EP" ]; then echo "Rien à produire."; echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0; fi
-          REF=""; [ -f prive/voix/narrateur.wav ] && REF="--reference prive/voix/narrateur.wav"
-          echo "fichier=$EP" >> "$GITHUB_OUTPUT"; echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "fichier=$EP" >> "$GITHUB_OUTPUT"
           echo "Épisode : $EP"
 
       - uses: actions/setup-python@v5
@@ -76,13 +75,37 @@ jobs:
           mkdir -p ~/.local/share/fonts && cp assets/fonts/*.ttf ~/.local/share/fonts/ && fc-cache -f
           python -c "import cairo, soundfile, torch; print('ok', torch.__version__)"
 
+      - name: Cache voix du narrateur (privé)
+        if: steps.ep.outputs.skip != '1'
+        uses: actions/cache@v4
+        with:
+          path: voix_cache
+          key: voix-narrateur-TeBpTakJ-v1
+
+      - name: Référence voix
+        id: voix
+        if: steps.ep.outputs.skip != '1'
+        run: |
+          mkdir -p voix_cache
+          if [ -f prive/voix/narrateur.wav ]; then cp prive/voix/narrateur.wav voix_cache/narrateur.wav; fi
+          if [ ! -f voix_cache/narrateur.wav ] && [ -f config/voix_url.txt ]; then
+            curl -sfL "$(cat config/voix_url.txt)" -o voix_cache/ref.mp3 && \
+            ffmpeg -loglevel error -y -i voix_cache/ref.mp3 -ac 1 -ar 24000 voix_cache/narrateur.wav
+          fi
+          if [ -f voix_cache/narrateur.wav ]; then
+            echo "ref=--reference voix_cache/narrateur.wav" >> "$GITHUB_OUTPUT"
+            echo "Référence voix OK ($(du -h voix_cache/narrateur.wav | cut -f1))"
+          else
+            echo "::warning::Aucune référence voix : voix par défaut de Chatterbox"
+          fi
+
       - name: Produire + contrôle qualité
         id: prod
         if: steps.ep.outputs.skip != '1'
         run: |
           mkdir -p out
           set +e
-          python -u -m tnad.build "${{ steps.ep.outputs.fichier }}" --out out ${{ steps.ep.outputs.ref }} 2>&1 | tee out/journal.txt
+          python -u -m tnad.build "${{ steps.ep.outputs.fichier }}" --out out ${{ steps.voix.outputs.ref }} 2>&1 | tee out/journal.txt
           code=${PIPESTATUS[0]}
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "Code de sortie : $code"
