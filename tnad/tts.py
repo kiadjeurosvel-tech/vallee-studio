@@ -48,7 +48,9 @@ def synthese(lignes, moteur="chatterbox", reference=None):
     asr = WhisperModel("small", device="cpu", compute_type="int8")
 
     def mots(t):
-        t = t.lower().replace("4b", "quatre b").replace("’", "'")
+        t = t.lower().replace("’", "'")
+        t = re.sub(r"(\d+)\s*h\s*(\d+)", r"\1h\2", t)
+        t = t.replace("4b", "quatre b").replace("4 b", "quatre b")
         return re.findall(r"[a-zàâçéèêëîïôûùüÿœ0-9]+", t)
 
     def erreur(attendu, entendu):
