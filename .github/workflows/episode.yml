@@ -67,10 +67,14 @@ jobs:
       - name: Installer
         if: steps.ep.outputs.skip != '1'
         run: |
+          set -x
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg libcairo2-dev pkg-config fontconfig
+          python -m pip install -U pip
           pip install torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt
           mkdir -p ~/.local/share/fonts && cp assets/fonts/*.ttf ~/.local/share/fonts/ && fc-cache -f
-          sudo apt-get install -y ffmpeg >/dev/null
+          python -c "import cairo, soundfile, torch; print('ok', torch.__version__)"
 
       - name: Produire + contrôle qualité
         if: steps.ep.outputs.skip != '1'
