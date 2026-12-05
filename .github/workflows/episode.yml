@@ -91,10 +91,12 @@ jobs:
           cd prive && git config user.name "studio-bot" && git config user.email "bot@users.noreply.github.com"
           git add -A && git commit -m "Épisode $ID rendu, en attente de publication" && git push
 
-      - name: Aperçu du pilote (branche temporaire)
+      - name: Aperçu du pilote (release temporaire)
         if: steps.ep.outputs.skip != '1' && !startsWith(steps.ep.outputs.fichier, 'prive/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git config user.name "studio-bot" && git config user.email "bot@users.noreply.github.com"
-          git checkout --orphan pilote-apercu && git rm -rq --cached .
-          git add -f out/*.mp4 out/*.jpg out/*_rapport.json
-          git commit -qm "Aperçu pilote" && git push -f origin pilote-apercu
+          set -x
+          ls -la out
+          gh release create "apercu-${{ github.run_id }}" out/*.mp4 out/*.jpg out/*_rapport.json \
+            --repo "${{ github.repository }}" --prerelease --title "Aperçu pilote" --notes "Aperçu temporaire, supprimé après validation."
