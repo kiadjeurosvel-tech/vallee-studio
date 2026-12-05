@@ -5,9 +5,10 @@ import numpy as np
 SR = 44100
 
 
-def _trim(x, sr, thr=0.012, pad=0.06):
+def _trim(x, sr, pad=0.08):
+    """Coupe le silence au début/fin (seuil absolu -45 dB : ne mange pas les chuchotements)."""
     env = np.convolve(np.abs(x), np.ones(int(sr * 0.02)) / int(sr * 0.02), mode="same")
-    idx = np.where(env > thr * max(env.max(), 1e-6) * 8)[0] if env.max() > 0 else []
+    idx = np.where(env > 10 ** (-45 / 20))[0]
     if len(idx) == 0:
         return x
     a = max(0, idx[0] - int(pad * sr))
@@ -31,6 +32,8 @@ def synthese(lignes, moteur="chatterbox", reference=None):
             out.append(np.zeros(int(SR * (0.42 * mots + 0.25)), dtype=np.float32))
         return out
 
+    import re
+    import difflib
     import torch
     _orig = torch.load
 
@@ -39,20 +42,50 @@ def synthese(lignes, moteur="chatterbox", reference=None):
         return _orig(*a, **k)
 
     torch.load = _load
-    torch.set_num_threads(max(1, torch.get_num_threads()))
     from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+    from faster_whisper import WhisperModel
     model = ChatterboxMultilingualTTS.from_pretrained(device="cpu")
+    asr = WhisperModel("small", device="cpu", compute_type="int8")
+
+    def mots(t):
+        t = t.lower().replace("4b", "quatre b").replace("’", "'")
+        return re.findall(r"[a-zàâçéèêëîïôûùüÿœ0-9]+", t)
+
+    def erreur(attendu, entendu):
+        a, b = mots(attendu), mots(entendu)
+        sm = difflib.SequenceMatcher(a=a, b=b)
+        ok = sum(bl.size for bl in sm.get_matching_blocks())
+        return 1 - ok / max(len(a), len(b), 1)
+
     out = []
+    rapport = []
     for i, l in enumerate(lignes):
         texte = l.get("tts", l["texte"])
-        kw = dict(language_id="fr", exaggeration=float(l.get("emotion", 0.5)),
-                  cfg_weight=0.35, temperature=0.75)
-        if reference:
-            kw["audio_prompt_path"] = reference
-        torch.manual_seed(1000 + i)
-        wav = model.generate(texte, **kw)
-        x = wav.squeeze().detach().cpu().numpy().astype(np.float32)
-        x = _trim(x, model.sr)
-        out.append(_resample(x, model.sr))
-        print(f"  voix {i + 1}/{len(lignes)} : {len(x) / model.sr:.1f} s", flush=True)
+        attendu_s = 0.36 * len(mots(texte)) + 0.4
+        meilleur = None
+        for essai in range(5):
+            kw = dict(language_id="fr", exaggeration=min(0.65, float(l.get("emotion", 0.5))),
+                      cfg_weight=0.5, temperature=0.7 if essai < 3 else 0.6)
+            if reference:
+                kw["audio_prompt_path"] = reference
+            torch.manual_seed(1000 + i * 17 + essai * 101)
+            wav = model.generate(texte, **kw)
+            x = _trim(wav.squeeze().detach().cpu().numpy().astype(np.float32), model.sr)
+            dur = len(x) / model.sr
+            x16 = _resample(x, model.sr, 16000)
+            segs, _ = asr.transcribe(x16, language="fr", beam_size=1, vad_filter=False)
+            entendu = " ".join(s.text for s in segs)
+            err = min(erreur(texte, entendu), erreur(l["texte"], entendu))
+            ratio = dur / attendu_s
+            score = err + max(0, ratio - 1.6) + max(0, 0.6 - ratio)
+            print(f"  voix {i + 1}/{len(lignes)} essai {essai + 1} : {dur:.1f} s (attendu ~{attendu_s:.1f}), "
+                  f"erreur {err:.2f} | « {entendu.strip()} »", flush=True)
+            if meilleur is None or score < meilleur[0]:
+                meilleur = (score, x, err, dur, entendu.strip())
+            if err <= 0.15 and 0.6 <= ratio <= 1.6:
+                break
+        out.append(_resample(meilleur[1], model.sr))
+        rapport.append({"ligne": i, "erreur": round(meilleur[2], 2), "duree": round(meilleur[3], 2),
+                        "entendu": meilleur[4]})
+    synthese.rapport = rapport
     return out

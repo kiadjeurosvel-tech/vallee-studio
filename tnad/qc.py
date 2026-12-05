@@ -30,6 +30,11 @@ def verifier(video, rapport, apercu=False):
     hors = [m["mot"] for m in mots if not any(a - 0.05 <= m["debut"] and m["fin"] <= b + 0.05 for a, b in segs)]
     ordre = all(mots[i]["debut"] <= mots[i + 1]["debut"] for i in range(len(mots) - 1))
     checks["synchro"] = {"mots_hors_voix": hors[:5], "ok": not hors and ordre}
+    vc = rapport.get("voix_controle", [])
+    if vc:
+        mauvaises = [v for v in vc if v["erreur"] > 0.3]
+        checks["voix_intelligible"] = {"lignes_douteuses": mauvaises, "ok": not mauvaises,
+                                       "cible": "Whisper retrouve chaque phrase (erreur <= 30 %)"}
     lufs = _sonie(video)
     checks["sonie"] = {"lufs": lufs, "ok": lufs is not None and -17 <= lufs <= -11, "cible": "-14 LUFS"}
     return {"ok": all(c["ok"] for c in checks.values()), "checks": checks}

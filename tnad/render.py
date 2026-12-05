@@ -148,7 +148,7 @@ class Rendu:
         ctx = cairo.Context(surf)
         ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra",
                                "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset",
-                               "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", chemin_video],
+                               "medium", "-crf", "24", "-maxrate", "7M", "-bufsize", "14M", "-pix_fmt", "yuv420p", chemin_video],
                               stdin=subprocess.PIPE)
         prev = None; immobile = 0; max_immobile = 0; diffs = []; ou = 0
         for i in range(n):

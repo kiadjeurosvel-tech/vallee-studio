@@ -101,7 +101,8 @@ def construire(ep, out_dir, voix="chatterbox", reference=None, apercu=None):
     print("5/5 contrôle qualité…", flush=True)
     rapport = {"id": ep["id"], "titre": ep.get("titre"), "duree": round(duree, 2), "plans": len(plans),
                "plan_moyen_s": round(duree / len(plans), 2), "segments_voix": segments, "mots": mots,
-               "mouvement": mvt, "voix": voix}
+               "mouvement": mvt, "voix": voix,
+               "voix_controle": getattr(tts.synthese, "rapport", [])}
     rapport["qc"] = qc.verifier(final, rapport, apercu=bool(apercu))
     with open(os.path.join(out_dir, f"{ep['id']}_rapport.json"), "w") as f:
         json.dump(rapport, f, ensure_ascii=False, indent=1)

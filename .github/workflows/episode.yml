@@ -98,5 +98,8 @@ jobs:
         run: |
           set -x
           ls -la out
+          for t in $(gh release list --repo "${{ github.repository }}" --json tagName -q '.[].tagName' | grep '^apercu-' || true); do
+            gh release delete "$t" --repo "${{ github.repository }}" --yes --cleanup-tag
+          done
           gh release create "apercu-${{ github.run_id }}" out/*.mp4 out/*.jpg out/*_rapport.json \
             --repo "${{ github.repository }}" --prerelease --title "Aperçu pilote" --notes "Aperçu temporaire, supprimé après validation."

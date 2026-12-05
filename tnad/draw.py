@@ -352,7 +352,7 @@ def _grains():
             import numpy as np
             a = np.frombuffer(data, dtype=np.uint8).reshape(H // 2, s.get_stride() // 4, 4)
             n = np.random.default_rng(rnd.randint(0, 9999)).integers(0, 255, (H // 2, W // 2), dtype=np.uint8)
-            alpha = 34
+            alpha = 24
             v = (n.astype(np.uint16) * alpha // 255).astype(np.uint8)
             a[:, :W // 2, 0] = v; a[:, :W // 2, 1] = v; a[:, :W // 2, 2] = v; a[:, :W // 2, 3] = alpha
             s.mark_dirty()
@@ -369,7 +369,7 @@ def post(ctx, t, frame, flicker=0.0):
     for i in range(5):
         x = (i * 260 + t * (25 + i * 7)) % (W + 600) - 300
         glow(ctx, x, 1250 + i * 120 + math.sin(t + i) * 40, 420, (1, 1, 1), 0.035)
-    g = _grains()[frame % 6]
+    g = _grains()[(frame // 2) % 6]   # grain à 15 i/s : plus léger à compresser
     ctx.save(); ctx.scale(2, 2); ctx.set_source_surface(g, 0, 0)
     ctx.set_operator(cairo.OPERATOR_ADD); ctx.paint(); ctx.restore()
     if flicker:
