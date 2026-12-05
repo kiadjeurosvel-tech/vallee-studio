@@ -1,0 +1,96 @@
+name: Episode
+
+on:
+  workflow_dispatch:
+    inputs:
+      episode:
+        description: "Fichier JSON (vide = prochain épisode de la file privée)"
+        default: ""
+  push:
+    branches: [main]
+    paths: ["exemples/**", "tnad/**", ".github/workflows/episode.yml"]
+  schedule:
+    - cron: "13 9 * * *"   # ~10h13 Berlin : rendu, puis 6 h de veto avant publication
+
+permissions:
+  contents: write
+
+concurrency:
+  group: episode
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      HAS_PAT: ${{ secrets.PRIVATE_REPO_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: File privée (scripts + voix)
+        if: env.HAS_PAT == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: kiadjeurosvel-tech/tribu
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: prive
+
+      - name: Choisir l'épisode
+        id: ep
+        run: |
+          EP="${{ inputs.episode }}"
+          if [ -z "$EP" ] && [ -d prive/file_attente ]; then
+            EP=$(ls prive/file_attente/*.json 2>/dev/null | sort | head -1)
+          fi
+          if [ -z "$EP" ] && [ "${{ github.event_name }}" = "push" ]; then
+            EP=exemples/001_le_4b.json
+          fi
+          if [ -z "$EP" ]; then echo "Rien à produire."; echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          REF=""; [ -f prive/voix/narrateur.wav ] && REF="--reference prive/voix/narrateur.wav"
+          echo "fichier=$EP" >> "$GITHUB_OUTPUT"; echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "Épisode : $EP"
+
+      - uses: actions/setup-python@v5
+        if: steps.ep.outputs.skip != '1'
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Cache modèles
+        if: steps.ep.outputs.skip != '1'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-chatterbox-mtl-0.1.7
+
+      - name: Installer
+        if: steps.ep.outputs.skip != '1'
+        run: |
+          pip install torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+          mkdir -p ~/.local/share/fonts && cp assets/fonts/*.ttf ~/.local/share/fonts/ && fc-cache -f
+          sudo apt-get install -y ffmpeg >/dev/null
+
+      - name: Produire + contrôle qualité
+        if: steps.ep.outputs.skip != '1'
+        run: python -m tnad.build "${{ steps.ep.outputs.fichier }}" --out out ${{ steps.ep.outputs.ref }}
+
+      - name: Livrer dans le dépôt privé
+        if: steps.ep.outputs.skip != '1' && env.HAS_PAT == 'true' && startsWith(steps.ep.outputs.fichier, 'prive/')
+        run: |
+          ID=$(python -c "import json;print(json.load(open('${{ steps.ep.outputs.fichier }}'))['id'])")
+          mkdir -p prive/a_publier/$ID prive/en_attente
+          cp out/$ID.mp4 out/${ID}_miniature.jpg out/${ID}_legende.txt out/${ID}_rapport.json prive/a_publier/$ID/
+          date -u +%Y-%m-%dT%H:%M:%SZ > prive/a_publier/$ID/rendu_le.txt
+          git -C prive mv "${{ steps.ep.outputs.fichier }}" "${PWD}/prive/en_attente/" 2>/dev/null || mv "${{ steps.ep.outputs.fichier }}" prive/en_attente/
+          cd prive && git config user.name "studio-bot" && git config user.email "bot@users.noreply.github.com"
+          git add -A && git commit -m "Épisode $ID rendu, en attente de publication" && git push
+
+      - name: Aperçu du pilote (branche temporaire)
+        if: steps.ep.outputs.skip != '1' && !startsWith(steps.ep.outputs.fichier, 'prive/')
+        run: |
+          git config user.name "studio-bot" && git config user.email "bot@users.noreply.github.com"
+          git checkout --orphan pilote-apercu && git rm -rq --cached .
+          git add -f out/*.mp4 out/*.jpg out/*_rapport.json
+          git commit -qm "Aperçu pilote" && git push -f origin pilote-apercu
