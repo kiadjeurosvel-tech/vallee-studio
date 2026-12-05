@@ -53,11 +53,21 @@ def synthese(lignes, moteur="chatterbox", reference=None):
         t = t.replace("4b", "quatre b").replace("4 b", "quatre b")
         return re.findall(r"[a-zàâçéèêëîïôûùüÿœ0-9]+", t)
 
+    def son(t):
+        """Approximation phonétique : on compare les sons, pas l'orthographe
+        (« tu rembobines » = « tu rends bobine », « d'où elle sort » = « d'Ouelsor »)."""
+        t = "".join(mots(t))
+        for a, b in [("eau", "o"), ("au", "o"), ("ai", "e"), ("ei", "e"), ("en", "an"), ("em", "an"),
+                     ("am", "an"), ("om", "on"), ("ph", "f"), ("qu", "k"), ("c", "k"), ("é", "e"), ("è", "e"),
+                     ("ê", "e"), ("à", "a"), ("â", "a"), ("ù", "u"), ("û", "u"), ("ô", "o"), ("î", "i"),
+                     ("ï", "i"), ("ç", "s"), ("h", ""), ("x", "s"), ("z", "s"), ("y", "i"), ("w", "v")]:
+            t = t.replace(a, b)
+        t = re.sub(r"(.)\1+", r"\1", t)
+        return re.sub(r"[est](?=$)", "", t)
+
     def erreur(attendu, entendu):
-        a, b = mots(attendu), mots(entendu)
-        sm = difflib.SequenceMatcher(a=a, b=b)
-        ok = sum(bl.size for bl in sm.get_matching_blocks())
-        return 1 - ok / max(len(a), len(b), 1)
+        a, b = son(attendu), son(entendu)
+        return 1 - difflib.SequenceMatcher(a=a, b=b).ratio()
 
     out = []
     rapport = []
@@ -73,6 +83,9 @@ def synthese(lignes, moteur="chatterbox", reference=None):
             torch.manual_seed(1000 + i * 17 + essai * 101)
             wav = model.generate(texte, **kw)
             x = _trim(wav.squeeze().detach().cpu().numpy().astype(np.float32), model.sr)
+            if len(x) > model.sr * 0.3:   # débit 8 % plus lent, sans changer la hauteur
+                import librosa
+                x = librosa.effects.time_stretch(x, rate=0.92).astype(np.float32)
             dur = len(x) / model.sr
             x16 = _resample(x, model.sr, 16000)
             segs, _ = asr.transcribe(x16, language="fr", beam_size=1, vad_filter=False)
@@ -84,10 +97,11 @@ def synthese(lignes, moteur="chatterbox", reference=None):
                   f"erreur {err:.2f} | « {entendu.strip()} »", flush=True)
             if meilleur is None or score < meilleur[0]:
                 meilleur = (score, x, err, dur, entendu.strip())
-            if err <= 0.15 and 0.6 <= ratio <= 1.6:
+            if err <= 0.12 and 0.6 <= ratio <= 1.6:
                 break
         out.append(_resample(meilleur[1], model.sr))
         rapport.append({"ligne": i, "erreur": round(meilleur[2], 2), "duree": round(meilleur[3], 2),
+                        "attendu": round(attendu_s, 2),
                         "entendu": meilleur[4]})
     synthese.rapport = rapport
     return out

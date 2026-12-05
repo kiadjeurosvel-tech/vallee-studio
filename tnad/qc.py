@@ -32,9 +32,9 @@ def verifier(video, rapport, apercu=False):
     checks["synchro"] = {"mots_hors_voix": hors[:5], "ok": not hors and ordre}
     vc = rapport.get("voix_controle", [])
     if vc:
-        mauvaises = [v for v in vc if v["erreur"] > 0.3]
+        mauvaises = [v for v in vc if v["erreur"] > 0.2 or v["duree"] > 1.7 * v.get("attendu", 99) + 0.5]
         checks["voix_intelligible"] = {"lignes_douteuses": mauvaises, "ok": not mauvaises,
-                                       "cible": "Whisper retrouve chaque phrase (erreur <= 30 %)"}
+                                       "cible": "Whisper retrouve chaque phrase (écart phonétique <= 20 %, pas de répétition)"}
     lufs = _sonie(video)
     checks["sonie"] = {"lufs": lufs, "ok": lufs is not None and -17 <= lufs <= -11, "cible": "-14 LUFS"}
     return {"ok": all(c["ok"] for c in checks.values()), "checks": checks}
